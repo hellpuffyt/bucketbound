@@ -34,7 +34,7 @@ func TestJudgeAtTheEdges(t *testing.T) {
 		{layout{-5, 10, inf}, parser.LSS, -5, never},
 		{layout{-5, 10, inf}, parser.GTR, 0, guess},
 		{layout{0.1, 0.15000000000000002, 1, inf}, parser.GTR, 0.15, decided}, // from a bucket helper
-		{layout{1, 10}, parser.GTR, 1, never},                                 // no +Inf
+		{layout{1, 10}, parser.GTR, 1, unknown},                               // no +Inf
 		{layout{inf}, parser.GTR, 1, never},
 	} {
 		if got, _ := judge(c.l, check{c.op, c.threshold}); got != c.want {
@@ -106,6 +106,8 @@ func runOn(t *testing.T, metrics, expr string) (int, string) {
     expr: histogram_quantile(0.5, rate(x_bucket{route="b"}[5m]))
   - record: x:rate
     expr: sum by (le) (rate(x_bucket{route="a"}[5m]))
+  - record: x:errors
+    expr: sum(rate(errors[5m]))
   - record: loop
     expr: loop * 2
   - alert: Slow
@@ -113,7 +115,7 @@ func runOn(t *testing.T, metrics, expr string) (int, string) {
 	write(t, dir, "metrics.txt", metrics)
 	write(t, dir, "rules.yml", rules)
 	var out strings.Builder
-	code, err := run(filepath.Join(dir, "metrics.txt"), []string{filepath.Join(dir, "rules.yml")}, false, &out)
+	code, err := run([]string{filepath.Join(dir, "metrics.txt"), filepath.Join(dir, "rules.yml")}, false, &out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +170,7 @@ func TestRules(t *testing.T) {
 		`histogram_quantile(0.99, sum by (route) (rate(x_bucket{route="a"}[5m]))) > 0.5`:      {1, "NEVER FIRES  An aggregation drops the le label"},
 		`histogram_quantile(0.99, sum without (le) (rate(x_bucket{route="a"}[5m]))) > 0.5`:    {1, "NEVER FIRES  An aggregation drops"},
 		`histogram_quantile(0.99, sum without (route) (rate(x_bucket{route="a"}[5m]))) > 0.5`: {0, "1 decided"},
-		`histogram_quantile(0.99, rate(x_bucket{route="a", job="other"}[5m])) > 0.5`:          {0, "the metrics file does not have them: job."},
+		`histogram_quantile(0.99, rate(x_bucket{route="a", job="other"}[5m])) > 0.5`:          {0, "were ignored: job."},
 		`loop > 1`: {0, "none compares"},
 		`up == 0`:  {0, "none compares"},
 	} {
@@ -195,7 +197,7 @@ y_bucket{i="b",le="+Inf"} 9
 		}
 	}
 	late := []float64{30, 30, 30}
-	series := slices.Concat(histogram(layout{10, inf}, late, "a"), histogram(layout{20, inf}, late, "b"))
+	series := slices.Concat(observe(layout{10, inf}, late, "a"), observe(layout{20, inf}, late, "b"))
 	if !fires(t, `histogram_quantile(0.99, sum by (le) (x_bucket)) > 15`, series) {
 		t.Error("Prometheus does not fire on the sum")
 	}
@@ -228,7 +230,7 @@ func TestOpenMetricsAndFederation(t *testing.T) {
 func TestKubernetesManifest(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "m", metrics)
-	write(t, dir, "r", `apiVersion: v1
+	write(t, dir, "r.yml", `apiVersion: v1
 kind: ConfigMap
 ---
 apiVersion: monitoring.coreos.com/v1
@@ -245,7 +247,7 @@ spec:
       expr: *slow
 `)
 	var out strings.Builder
-	code, err := run(filepath.Join(dir, "m"), []string{filepath.Join(dir, "r")}, false, &out)
+	code, err := run([]string{filepath.Join(dir, "m"), filepath.Join(dir, "r.yml")}, false, &out)
 	if code != 1 || err != nil || !strings.Contains(out.String(), "0 decided, 2 not decided") {
 		t.Errorf("exit %d, %v\n%s", code, err, out.String())
 	}
@@ -266,13 +268,13 @@ func TestUnreadableInputIsNeverAPass(t *testing.T) {
 	} {
 		dir := t.TempDir()
 		write(t, dir, "m", c[0])
-		write(t, dir, "r", c[1])
+		write(t, dir, "r.yml", c[1])
 		var out strings.Builder
-		if code, _ := run(filepath.Join(dir, "m"), []string{filepath.Join(dir, "r")}, false, &out); code != 2 {
+		if code, _ := run([]string{filepath.Join(dir, "m"), filepath.Join(dir, "r.yml")}, false, &out); code != 2 {
 			t.Errorf("%s: exit %d, want 2\n%s", name, code, out.String())
 		}
 	}
-	if code, err := run("missing", []string{"missing"}, false, &strings.Builder{}); code != 2 || err == nil {
+	if code, err := run([]string{"missing", "missing.yml"}, false, &strings.Builder{}); code != 2 || err == nil {
 		t.Error("a missing file must be an error")
 	}
 }
@@ -284,7 +286,7 @@ func TestExamples(t *testing.T) {
 			t.Fatal(err)
 		}
 		var out strings.Builder
-		code, err := run("examples/"+name+"-metrics.txt", []string{"examples/" + name + "-rules.yml"}, false, &out)
+		code, err := run([]string{"examples/" + name + "-metrics.txt", "examples/" + name + "-rules.yml"}, false, &out)
 		if code != 1 || err != nil || out.String() != string(want) {
 			t.Errorf("%s: exit %d, %v\n%s", name, code, err, out.String())
 		}

@@ -36,7 +36,7 @@ The riskiest assumption, so it was tested before the program was written.
   metrics page has none. A bound at each threshold needs no data and settles the alert completely.
 - **The current range of each percentile.** A metrics page has totals since the start of the service, not
   the time window of the alert. Others already compute ranges.
-- **JSON output, dashboards, a tolerance option.** Nobody has asked yet.
+- **JSON output and dashboards.** Nobody has asked yet.
 
 ## 4. Faults found while building
 
@@ -52,18 +52,37 @@ The riskiest assumption, so it was tested before the program was written.
   in the file. Ignored labels are now named.
 - An aggregation without `le` was called decided, although Prometheus then returns nothing.
 
-## 5. Test results
+## 5. Independent review of commit ad49bc4
+
+Somebody who did not build the tool tried to break it. Every reproduction became a test that failed
+first, in `review_test.go`.
+
+- Joined pages of two services were merged into one invented bucket list and called decided. Pages are
+  now separate files, and a joined page is refused.
+- Known-bad calculations were on a list, and everything else was trusted. So a native histogram, a
+  `count`, a division by the total and an average got wrong verdicts. Now only rates, sums and constant
+  factors are followed, and everything else is NOT CHECKED.
+- The rounding for bucket helpers was also used for the highest bound, where Prometheus is exact.
+- Control characters in an alert name could clear the terminal and fake a result line.
+- Alerts were skipped without a word if their recording rule was in another file or had other labels, for
+  `histogram_quantiles`, and in a Kubernetes List.
+- NEVER FIRES was said about alerts with other parts that can still fire. It is now NEVER TRUE.
+- Every guess failed CI, so teams would have switched the check off. `--allow-guess` was added.
+- Bucket lists were built again for every alert. With 600,000 series and 100 alerts a run now takes about
+  3 seconds.
+
+## 6. Test results
 
 macOS 27 on Apple silicon, Go 1.27.3:
 
 ```text
 $ go test -cover ./...
-ok  	github.com/hellpuffyt/bucketbound	0.915s	coverage: 93.9% of statements
+ok  	github.com/hellpuffyt/bucketbound	2.017s	coverage: 94.9% of statements
 $ ./tools/faults.sh
-24 of 24 faults caught
+42 of 42 faults caught
 ```
 
-The 6,000 random cases were 2,427 decided, 1,729 guesses, 929 that always fire and 915 that never fire.
+The 6,000 random cases were 2,417 decided, 1,729 guesses, 929 that always fire and 925 that never fire.
 The random numbers have fixed seeds, so every run is the same.
 
 The same tests, compiled for Linux arm64, pass in an Alpine container. `tools/faults.sh` ran on macOS only.

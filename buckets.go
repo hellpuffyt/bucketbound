@@ -47,69 +47,88 @@ func (l layout) String() string {
 
 func num(f float64) string { return strconv.FormatFloat(f, 'g', 12, 64) }
 
-// scrape holds every series that has an le label, by metric name.
-type scrape map[string][]labels.Labels
+type histogram struct {
+	labels labels.Labels // without le
+	bounds layout
+}
 
-func readScrape(text []byte) (scrape, error) {
+// scrape holds every histogram of the metrics files, by the name of its bucket series.
+type scrape map[string][]*histogram
+
+// add reads one metrics page. Series of different pages are never put together, because the pages
+// of two services can have the same series.
+func (s scrape) add(text []byte) error {
 	var p textparse.Parser
 	if bytes.HasSuffix(bytes.TrimSpace(text), []byte("# EOF")) {
 		p = textparse.NewOpenMetricsParser(text, labels.NewSymbolTable())
 	} else {
 		p = textparse.NewPromParser(text, labels.NewSymbolTable(), false)
 	}
-	found := scrape{}
+	page := map[string]*histogram{}
 	for {
 		entry, err := p.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if entry != textparse.EntrySeries {
 			continue
 		}
 		var series labels.Labels
 		p.Labels(&series)
-		if series.Has(labels.BucketLabel) {
-			name := series.Get(labels.MetricName)
-			found[name] = append(found[name], series)
+		if !series.Has(labels.BucketLabel) {
+			continue
 		}
-	}
-	if len(found) == 0 {
-		return nil, errors.New("no classic histogram buckets in this file")
-	}
-	return found, nil
-}
-
-// layouts returns the different bucket lists among the series that a selector can match.
-func (s scrape) layouts(name string, matchers []*labels.Matcher) ([]layout, error) {
-	groups := map[string]layout{}
-series:
-	for _, series := range s[name] {
-		for _, m := range matchers {
-			// A label that is not in the scrape is probably added by Prometheus, such as job.
-			if m.Name != labels.MetricName && series.Has(m.Name) && !m.Matches(series.Get(m.Name)) {
-				continue series
-			}
-		}
+		name := series.Get(labels.MetricName)
 		bound, err := strconv.ParseFloat(series.Get(labels.BucketLabel), 64)
 		if err != nil || math.IsNaN(bound) {
-			return nil, fmt.Errorf("%s has a bucket le=%q, which is not a number", name, series.Get(labels.BucketLabel))
+			return fmt.Errorf("%s has a bucket le=%q, which is not a number", name, series.Get(labels.BucketLabel))
 		}
-		key := labels.NewBuilder(series).Del(labels.BucketLabel).Labels().String()
-		groups[key] = append(groups[key], bound)
+		rest := labels.NewBuilder(series).Del(labels.BucketLabel).Labels()
+		h := page[rest.String()]
+		if h == nil {
+			h = &histogram{labels: rest}
+			page[rest.String()] = h
+			s[name] = append(s[name], h)
+		}
+		h.bounds = append(h.bounds, bound)
 	}
-	var different []layout
-	for _, l := range groups {
-		slices.Sort(l)
-		l = slices.Compact(l)
-		if !slices.ContainsFunc(different, func(o layout) bool { return slices.Equal(o, l) }) {
-			different = append(different, l)
+	if len(page) == 0 {
+		return errors.New("no classic histogram buckets in this file")
+	}
+	for key, h := range page {
+		slices.Sort(h.bounds)
+		if len(slices.Compact(slices.Clone(h.bounds))) < len(h.bounds) {
+			return fmt.Errorf("%s has the same bucket twice; if this file joins the pages of several services, give each page as its own file", key)
+		}
+	}
+	return nil
+}
+
+// layouts returns the different bucket lists among the histograms that a selector can match, and the
+// labels of the selector that some of these histograms do not have.
+func (s scrape) layouts(v *parser.VectorSelector) (different []layout, ignored []string) {
+histograms:
+	for _, h := range s[metricName(v)] {
+		var absent []string
+		for _, m := range v.LabelMatchers {
+			switch {
+			case m.Name == labels.MetricName:
+			case !h.labels.Has(m.Name):
+				absent = append(absent, m.Name) // probably added by Prometheus, such as job
+			case !m.Matches(h.labels.Get(m.Name)):
+				continue histograms
+			}
+		}
+		ignored = append(ignored, absent...)
+		if !slices.ContainsFunc(different, func(l layout) bool { return slices.Equal(l, h.bounds) }) {
+			different = append(different, h.bounds)
 		}
 	}
 	slices.SortFunc(different, func(a, b layout) int { return slices.Compare(a, b) })
-	return different, nil
+	return different, ignored
 }
 
 type verdict int
@@ -132,7 +151,8 @@ type check struct {
 	threshold float64
 }
 
-// same allows for bounds such as 0.15000000000000002, which bucket helpers produce.
+// same allows for bounds such as 0.15000000000000002, which bucket helpers produce. Do not use it for
+// the highest bound: Prometheus reports exactly that number for everything above it.
 func same(a, b float64) bool { return math.Abs(a-b) <= 1e-9*min(math.Abs(a), math.Abs(b)) }
 
 // judge says whether the buckets l can decide c, and why not.
@@ -142,8 +162,11 @@ func same(a, b float64) bool { return math.Abs(a-b) <= 1e-9*min(math.Abs(a), mat
 // inside a bucket. It never returns more than the highest finite bound.
 func judge(l layout, c check) (verdict, string) {
 	finite := l.finite()
-	if len(finite) == len(l) || len(finite) == 0 {
-		return never, "Prometheus needs a +Inf bucket and at least one other; without them the percentile is NaN."
+	if len(finite) == len(l) {
+		return unknown, "There is no +Inf bucket in the metrics file, so the file is probably incomplete."
+	}
+	if len(finite) == 0 {
+		return never, "There is only a +Inf bucket. Prometheus needs one more to find a percentile."
 	}
 	t, top := c.threshold, finite[len(finite)-1]
 	low := min(finite[0], 0) // Prometheus starts the first bucket at 0, if its bound is positive
@@ -155,10 +178,13 @@ func judge(l layout, c check) (verdict, string) {
 		return never, why
 	}
 	switch {
-	case t > top && !same(t, top), same(t, top) && (c.op == parser.GTR || c.op == parser.LTE):
-		return outside(!greater, fmt.Sprintf("The highest bucket is %s, and Prometheus never reports a percentile above it.", num(top)))
-	case t < low, t == low && low < 0 && (c.op == parser.GTE || c.op == parser.LSS):
-		return outside(greater, fmt.Sprintf("Prometheus never reports a percentile below %s here.", num(low)))
+	case t > top, t == top && (c.op == parser.GTR || c.op == parser.LTE):
+		return outside(!greater, "The highest bucket is "+strconv.FormatFloat(top, 'g', -1, 64)+
+			", and Prometheus never reports a percentile above it.")
+	case finite[0] > 0 && t == 0 && !greater:
+		return never, "Prometheus reports only percentiles above 0 with these buckets."
+	case t < low, t == low && (c.op == parser.LSS || low < 0 && c.op == parser.GTE):
+		return outside(greater, fmt.Sprintf("Prometheus never reports a percentile below %s with these buckets.", num(low)))
 	}
 	for i, bound := range finite {
 		if t == low || same(t, bound) {
@@ -215,7 +241,7 @@ func suggestions(alerts []alert, pins map[string][]*labels.Matcher) []fix {
 // another alert or a selector such as le="0.5".
 func improve(l layout, checks []check, pinned func(float64) bool) (layout, []string) {
 	if len(l.finite()) == len(l) {
-		return l, nil // no +Inf bucket: the list itself is broken, so there is nothing to build on
+		return l, nil // incomplete
 	}
 	var good, bad []check
 	for _, c := range checks {

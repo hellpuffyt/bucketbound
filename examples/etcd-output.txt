@@ -41,4 +41,4 @@ Buckets that would decide these alerts:
     0.256 moved to 0.25
 
 Percentile alerts: 0 decided, 5 not decided, 0 not checked.
-Labels in the rules were ignored, because the metrics file does not have them: job.
+Labels in the rules that the metrics files do not have were ignored: job.

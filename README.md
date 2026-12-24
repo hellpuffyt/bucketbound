@@ -5,12 +5,13 @@ bucket, so the alert can be a guess, or never fire at all.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/argocd-dark.png">
-  <img src="docs/images/argocd-light.png" width="822" alt="bucketbound argocd-metrics.txt argocd-rules.yml prints: ArgoCDSlowGitOperations, p95 of argocd_git_request_duration_seconds > 30, NEVER FIRES, the highest bucket is 20 and Prometheus never reports a percentile above it. ArgoCDSlowReconciliation, p95 of argocd_app_reconcile > 60, NEVER FIRES, the highest bucket is 16. Then it lists buckets that would decide both alerts.">
+  <img src="docs/images/argocd-light.png" width="822" alt="bucketbound argocd-metrics.txt argocd-rules.yml prints: ArgoCD repo server slow git operations, p95 of argocd_git_request_duration_seconds > 30, NEVER FIRES, the highest bucket is 20 and Prometheus never reports a percentile above it. ArgoCD application controller slow reconciliation, p95 of argocd_app_reconcile > 60, NEVER FIRES, the highest bucket is 16. Then it lists buckets that would decide both alerts.">
 </picture>
 
 These are two alerts from a [popular public collection](https://github.com/samber/awesome-prometheus-alerts/blob/303898342160b5e203897bdeebb50e33ae682da0/_data/rules.yml),
-checked against the bucket lists in the Argo CD source. Even if every reconciliation took an hour,
-Prometheus would report 16 seconds.
+checked on 24 December 2026 against bucket lists copied from the Argo CD source. The collection calls
+both thresholds "a rough default" to adjust. But even if every reconciliation took an hour, Prometheus
+would report 16 seconds, so the second alert stays silent.
 
 bucketbound reads your rule files and a saved `/metrics` page, and says which percentile alerts your
 buckets cannot decide. Then it suggests buckets that can. It works offline and changes nothing.
@@ -46,7 +47,15 @@ curl -s http://localhost:8080/metrics > metrics.txt
 ./bucketbound metrics.txt rules/*.yml
 ```
 
-For several services, join their pages with `cat`, or save them from a Prometheus server:
+For several services, give each page as its own file. Do not join them: two services can have the same
+metric with different buckets. Files that end in `.yml`, `.yaml`, `.json` or `.rules` are read as rules,
+all others as metrics:
+
+```sh
+./bucketbound api.txt worker.txt rules/*.yml
+```
+
+You can also take all buckets from a Prometheus server:
 
 ```sh
 curl -sG http://localhost:9090/federate --data-urlencode 'match[]={__name__=~".+_bucket"}' > metrics.txt
@@ -57,13 +66,21 @@ curl -sG http://localhost:9090/federate --data-urlencode 'match[]={__name__=~".+
 | `GUESS` | The threshold is inside a bucket. While the percentile is in that bucket, the alert can be wrong. |
 | `NEVER FIRES` | The threshold is outside what Prometheus can report with these buckets. |
 | `ALWAYS FIRES` | The same, for the other direction, such as `p99 < 30` with a highest bucket of 10. |
+| `NEVER TRUE`, `ALWAYS TRUE` | The same for one comparison inside a longer rule, which can still fire because of its other parts. |
 | `NOT CHECKED` | bucketbound could not follow this alert, or its metric is not in the file. The reason is printed. |
 
 | Exit code | Meaning |
 |---|---|
 | 0 | The buckets decide every percentile alert, or there are none. |
-| 1 | At least one alert is a guess, never fires or always fires. |
+| 1 | At least one alert is a guess, or can never or always fire. |
 | 2 | Something could not be read or checked. This is never reported as a pass. |
+
+In CI, start with `--allow-guess`. It prints guesses, but fails only for alerts that can never or always
+fire and for those that could not be checked:
+
+```sh
+./bucketbound --allow-guess metrics.txt rules/*.yml
+```
 
 You can fix an alert in two ways: use the suggested buckets, or change the threshold to a bound that
 you already have. The second needs no change to the service.
@@ -80,9 +97,9 @@ checked in the tests with the query engine of Prometheus:
 | 988 requests of 0.05 s, 12 of 0.24 s | 0.24 | 0.125 | `> 0.15` stays silent |
 | every fsync takes 0.26 s | 0.26 | 0.509 | `> 0.5` fires |
 
-bucketbound parses the rules with the parser of Prometheus. It follows recording rules, constant
-factors such as `* 1000`, and functions that pass a percentile on, such as `max` and
-`max_over_time`. It only needs the bucket bounds, so an idle service is fine.
+bucketbound parses the rules with the parser of Prometheus. It follows recording rules, `rate` and
+similar functions, `sum`, constant factors such as `* 1000`, and functions that pass a percentile on,
+such as `max` and `max_over_time`. Anything else is NOT CHECKED. It only needs the bucket bounds, so an idle service is fine.
 
 A suggestion moves the nearest bound to the threshold, which keeps the number of series the same. It
 adds a bound instead if another alert or an `le="..."` selector in the rules needs the old one, or if
@@ -119,7 +136,7 @@ go test ./...
 ```
 
 The tests compare 6,000 random verdicts with the real query engine of Prometheus. The second command
-puts 24 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
+puts 42 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
 one. It needs Perl.
 
 ## Licence

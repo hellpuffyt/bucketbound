@@ -8,4 +8,4 @@ First version.
   buckets of a saved `/metrics` or `/federate` page.
 - Follows recording rules and constant factors. Reads Kubernetes PrometheusRule manifests.
 - Suggests buckets that decide the alerts.
-- Exit codes 0, 1 and 2 for CI.
+- Exit codes 0, 1 and 2 for CI. `--allow-guess` fails only for alerts that can never or always fire.

@@ -46,8 +46,8 @@ func (s sample) ST() int64                { return 0 }
 func (s sample) F() float64               { return s.value }
 func (s sample) Type() chunkenc.ValueType { return chunkenc.ValFloat }
 
-// histogram counts the values into buckets, the way a client library does.
-func histogram(l layout, values []float64, instance string) []storage.Series {
+// observe counts the values into buckets, the way a client library does.
+func observe(l layout, values []float64, instance string) []storage.Series {
 	var series []storage.Series
 	for _, bound := range l {
 		count := 0
@@ -147,7 +147,7 @@ func TestVerdictsAgainstPrometheus(t *testing.T) {
 		for i := range values {
 			values[i] = low + math.Ceil(r.Float64()*64)/4
 		}
-		got := fires(t, query, histogram(l, values, "a"))
+		got := fires(t, query, observe(l, values, "a"))
 		want := compare(real(q, values), c)
 		v, _ := judge(l, c)
 		seen[v]++
@@ -168,7 +168,7 @@ func TestVerdictsAgainstPrometheus(t *testing.T) {
 			i, _ := slices.BinarySearch(l, c.threshold)
 			below := []float64{c.threshold - 1e-6, c.threshold - 1e-6}
 			above := []float64{l[i], l[i]}
-			a, b := fires(t, query, histogram(l, below, "a")), fires(t, query, histogram(l, above, "a"))
+			a, b := fires(t, query, observe(l, below, "a")), fires(t, query, observe(l, above, "a"))
 			if a != b || compare(below[0], c) == compare(above[0], c) {
 				t.Fatalf("%s with %v: judged a guess, but Prometheus can tell the two sides apart", query, l)
 			}
@@ -217,7 +217,7 @@ func TestDifferentBucketListsAddedUp(t *testing.T) {
 				own[i] = r.Float64() * 12
 			}
 			values = append(values, own...)
-			series = append(series, histogram(l, own, instance)...)
+			series = append(series, observe(l, own, instance)...)
 		}
 		got := fires(t, "histogram_quantile(0.9, sum by (le) (x_bucket)) > 5.125", series)
 		if want := real(0.9, values) > threshold; got != want {
@@ -252,7 +252,7 @@ func TestSuggestionsAgainstPrometheus(t *testing.T) {
 			if tie(values, 0.9, c) {
 				continue
 			}
-			if got, want := fires(t, query, histogram(after, values, "a")), compare(real(0.9, values), c); got != want {
+			if got, want := fires(t, query, observe(after, values, "a")), compare(real(0.9, values), c); got != want {
 				t.Fatalf("%s with the suggested %v on %v: Prometheus says %t, the data say %t", query, after, values, got, want)
 			}
 		}
@@ -276,7 +276,7 @@ func TestReadmeNumbers(t *testing.T) {
 		{grpc, slow, 0.125, 0.24},
 		{fsync, steady, 0.50944, 0.26},
 	} {
-		series := histogram(c.l, c.values, "a")
+		series := observe(c.l, c.values, "a")
 		if !fires(t, fmt.Sprintf("abs(histogram_quantile(0.99, x_bucket) - %g) < 1e-9", c.reported), series) {
 			t.Errorf("Prometheus does not report %g", c.reported)
 		}
