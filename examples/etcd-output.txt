@@ -1,0 +1,43 @@
+examples/etcd-rules.yml:7  etcdGRPCRequestsSlow
+  p99 of grpc_server_handling_seconds > 0.15
+  GUESS  0.15 is inside the bucket from 0.1 to 0.25. A real percentile anywhere
+  in that bucket can be reported on either side of 0.15.
+
+examples/etcd-rules.yml:10  etcdMemberCommunicationSlow
+  p99 of etcd_network_peer_round_trip_time_seconds > 0.15
+  GUESS  0.15 is inside the bucket from 0.1024 to 0.2048. A real percentile anywhere
+  in that bucket can be reported on either side of 0.15.
+
+examples/etcd-rules.yml:13  etcdHighFsyncDurations
+  p99 of etcd_disk_wal_fsync_duration_seconds > 0.5
+  GUESS  0.5 is inside the bucket from 0.256 to 0.512. A real percentile anywhere
+  in that bucket can be reported on either side of 0.5.
+
+examples/etcd-rules.yml:16  etcdHighFsyncDurations
+  p99 of etcd_disk_wal_fsync_duration_seconds > 1
+  GUESS  1 is inside the bucket from 0.512 to 1.024. A real percentile anywhere
+  in that bucket can be reported on either side of 1.
+
+examples/etcd-rules.yml:19  etcdHighCommitDurations
+  p99 of etcd_disk_backend_commit_duration_seconds > 0.25
+  GUESS  0.25 is inside the bucket from 0.128 to 0.256. A real percentile anywhere
+  in that bucket can be reported on either side of 0.25.
+
+Buckets that would decide these alerts:
+  grpc_server_handling_seconds_bucket
+    0.005, 0.01, 0.025, 0.05, 0.15, 0.25, 0.5, 1, 2.5, 5, 10
+    0.1 moved to 0.15
+  etcd_network_peer_round_trip_time_seconds_bucket
+    0.0001, 0.0002, 0.0004, 0.0008, 0.0016, 0.0032, 0.0064, 0.0128, 0.0256,
+    0.0512, 0.15, 0.2048, 0.4096, 0.8192, 1.6384, 3.2768
+    0.1024 moved to 0.15
+  etcd_disk_wal_fsync_duration_seconds_bucket
+    0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.064, 0.128, 0.256, 0.5, 1,
+    2.048, 4.096, 8.192
+    0.512 moved to 0.5; 1.024 moved to 1
+  etcd_disk_backend_commit_duration_seconds_bucket
+    0.001, 0.002, 0.004, 0.008, 0.016, 0.032, 0.064, 0.128, 0.25, 0.512, 1.024,
+    2.048, 4.096, 8.192
+    0.256 moved to 0.25
+
+Percentile alerts: 0 decided, 5 not decided, 0 not checked.

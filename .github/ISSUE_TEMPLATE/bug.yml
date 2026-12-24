@@ -1,0 +1,17 @@
+name: Wrong result
+description: bucketbound judged an alert wrongly, did not follow it, or failed
+labels: [bug]
+body:
+  - type: textarea
+    id: input
+    attributes:
+      label: The rule and the _bucket lines of its metric
+      description: Remove private names first.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: What bucketbound printed, and what you expected
+    validations:
+      required: true

@@ -1,0 +1,4 @@
+/bucketbound
+/output.txt
+.venv/
+__pycache__/

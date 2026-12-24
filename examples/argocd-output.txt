@@ -1,0 +1,17 @@
+examples/argocd-rules.yml:7  ArgoCDSlowGitOperations
+  p95 of argocd_git_request_duration_seconds > 30
+  NEVER FIRES  The highest bucket is 20, and Prometheus never reports a percentile above it.
+
+examples/argocd-rules.yml:10  ArgoCDSlowReconciliation
+  p95 of argocd_app_reconcile > 60
+  NEVER FIRES  The highest bucket is 16, and Prometheus never reports a percentile above it.
+
+Buckets that would decide these alerts:
+  argocd_git_request_duration_seconds_bucket
+    0.1, 0.25, 0.5, 1, 2, 4, 10, 20, 30, 60
+    30 and 60 added
+  argocd_app_reconcile_bucket
+    0.25, 0.5, 1, 2, 4, 8, 16, 60, 120
+    60 and 120 added
+
+Percentile alerts: 0 decided, 2 not decided, 0 not checked.

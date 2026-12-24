@@ -1,0 +1,20 @@
+# The five percentile alerts of the etcd project, with its thresholds and metrics:
+# https://github.com/etcd-io/etcd/blob/v3.7.5/contrib/mixin/alerts/alerts.libsonnet
+groups:
+  - name: etcd
+    rules:
+      - alert: etcdGRPCRequestsSlow
+        expr: histogram_quantile(0.99, sum(rate(grpc_server_handling_seconds_bucket{job=~".*etcd.*", grpc_method!="Defragment", grpc_type="unary"}[5m])) without(grpc_type)) > 0.15
+        for: 10m
+      - alert: etcdMemberCommunicationSlow
+        expr: histogram_quantile(0.99, rate(etcd_network_peer_round_trip_time_seconds_bucket{job=~".*etcd.*"}[5m])) > 0.15
+        for: 10m
+      - alert: etcdHighFsyncDurations
+        expr: histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job=~".*etcd.*"}[5m])) > 0.5
+        for: 10m
+      - alert: etcdHighFsyncDurations
+        expr: histogram_quantile(0.99, rate(etcd_disk_wal_fsync_duration_seconds_bucket{job=~".*etcd.*"}[5m])) > 1
+        for: 10m
+      - alert: etcdHighCommitDurations
+        expr: histogram_quantile(0.99, rate(etcd_disk_backend_commit_duration_seconds_bucket{job=~".*etcd.*"}[5m])) > 0.25
+        for: 10m

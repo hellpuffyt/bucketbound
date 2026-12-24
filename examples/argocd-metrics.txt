@@ -1,0 +1,22 @@
+# Not a scrape: the two bucket lists as they are in the Argo CD source, with every count at 0.
+# https://github.com/argoproj/argo-cd/blob/c13ecc971342ee34125f0323cb3894ce98195703/controller/metrics/metrics.go
+# https://github.com/argoproj/argo-cd/blob/c13ecc971342ee34125f0323cb3894ce98195703/reposerver/metrics/metrics.go
+# TYPE argocd_app_reconcile histogram
+argocd_app_reconcile_bucket{le="0.25"} 0
+argocd_app_reconcile_bucket{le="0.5"} 0
+argocd_app_reconcile_bucket{le="1"} 0
+argocd_app_reconcile_bucket{le="2"} 0
+argocd_app_reconcile_bucket{le="4"} 0
+argocd_app_reconcile_bucket{le="8"} 0
+argocd_app_reconcile_bucket{le="16"} 0
+argocd_app_reconcile_bucket{le="+Inf"} 0
+# TYPE argocd_git_request_duration_seconds histogram
+argocd_git_request_duration_seconds_bucket{le="0.1"} 0
+argocd_git_request_duration_seconds_bucket{le="0.25"} 0
+argocd_git_request_duration_seconds_bucket{le="0.5"} 0
+argocd_git_request_duration_seconds_bucket{le="1"} 0
+argocd_git_request_duration_seconds_bucket{le="2"} 0
+argocd_git_request_duration_seconds_bucket{le="4"} 0
+argocd_git_request_duration_seconds_bucket{le="10"} 0
+argocd_git_request_duration_seconds_bucket{le="20"} 0
+argocd_git_request_duration_seconds_bucket{le="+Inf"} 0

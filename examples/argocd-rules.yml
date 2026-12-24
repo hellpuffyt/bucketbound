@@ -1,0 +1,11 @@
+# The two Argo CD percentile alerts of Awesome Prometheus Alerts, with its thresholds and metrics (CC BY 4.0):
+# https://github.com/samber/awesome-prometheus-alerts/blob/303898342160b5e203897bdeebb50e33ae682da0/_data/rules.yml
+groups:
+  - name: argocd
+    rules:
+      - alert: ArgoCDSlowGitOperations
+        expr: histogram_quantile(0.95, sum(rate(argocd_git_request_duration_seconds_bucket[5m])) by (le, repo)) > 30
+        for: 10m
+      - alert: ArgoCDSlowReconciliation
+        expr: histogram_quantile(0.95, sum(rate(argocd_app_reconcile_bucket[5m])) by (le)) > 60
+        for: 10m
