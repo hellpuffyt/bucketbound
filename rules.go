@@ -188,6 +188,32 @@ func (s *ruleSet) hasPercentile(e parser.Expr, seen []string) bool {
 	return has
 }
 
+// dropsLe says whether an aggregation on the way from the buckets to e removes the le label.
+func (s *ruleSet) dropsLe(e parser.Expr, seen []string) bool {
+	switch e := e.(type) {
+	case *parser.ParenExpr:
+		return s.dropsLe(e.Expr, seen)
+	case *parser.SubqueryExpr:
+		return s.dropsLe(e.Expr, seen)
+	case *parser.MatrixSelector:
+		return s.dropsLe(e.VectorSelector, seen)
+	case *parser.VectorSelector:
+		name := metricName(e)
+		return !slices.Contains(seen, name) && slices.ContainsFunc(s.recorded(e), func(r rule) bool {
+			return s.dropsLe(r.expr, append(slices.Clone(seen), name))
+		})
+	case *parser.Call:
+		return len(e.Args) > 0 && s.dropsLe(e.Args[0], seen)
+	case *parser.AggregateExpr:
+		if slices.Contains([]parser.ItemType{parser.SUM, parser.AVG, parser.MAX, parser.MIN}, e.Op) &&
+			slices.Contains(e.Grouping, labels.BucketLabel) == e.Without {
+			return true
+		}
+		return s.dropsLe(e.Expr, seen)
+	}
+	return false
+}
+
 // constant works out numbers such as 300 / 1000.
 func constant(e parser.Expr) (float64, bool) {
 	switch e := e.(type) {
@@ -231,6 +257,7 @@ type alert struct {
 	where, name, title, reason string
 	verdict                    verdict
 	uses                       []use
+	ignored                    []string // labels in the rule that the metrics file does not have
 }
 
 // percentileAlerts judges every comparison with a percentile in the rules.
@@ -279,6 +306,11 @@ func (s *ruleSet) compare(r rule, b *parser.BinaryExpr, metrics scrape) []alert 
 			alerts = append(alerts, unchecked("", "The first argument of histogram_quantile is not a number above 0 and up to 1."))
 			continue
 		}
+		if s.dropsLe(p.call.Args[1], nil) {
+			alerts = append(alerts, alert{where: r.where, name: r.name, verdict: never,
+				reason: "An aggregation drops the le label, so Prometheus finds no percentile. Add le to it."})
+			continue
+		}
 		c := check{op, threshold / p.scale}
 		var metric string
 		reads := s.selectors(p.call.Args[1], func(v *parser.VectorSelector) bool { return metrics[metricName(v)] != nil }, nil)
@@ -314,14 +346,24 @@ func judgeSeries(a alert, metric string, v *parser.VectorSelector, c check, metr
 		a.reason = "No series of this metric in the metrics file matches the labels in the rule."
 		return a
 	}
+	for _, m := range v.LabelMatchers {
+		if m.Name != labels.MetricName && !slices.ContainsFunc(metrics[metric], func(l labels.Labels) bool { return l.Has(m.Name) }) {
+			a.ignored = append(a.ignored, m.Name)
+		}
+	}
 	a.verdict = decided
-	for _, l := range layouts {
+	agree := true
+	for i, l := range layouts {
 		a.uses = append(a.uses, use{metric, l, c})
-		if verdict, reason := judge(l, c); verdict > a.verdict {
+		verdict, reason := judge(l, c)
+		agree = agree && (i == 0 || verdict == a.verdict)
+		if verdict > a.verdict {
 			a.verdict, a.reason = verdict, reason
 		}
 	}
-	if len(layouts) > 1 && a.verdict != decided {
+	if !agree {
+		// Another list can still fire, or stay silent, so never and always would claim too much.
+		a.verdict = guess
 		a.reason += fmt.Sprintf("\nThe matching series have %d different bucket lists. This is the worst.", len(layouts))
 	}
 	return a

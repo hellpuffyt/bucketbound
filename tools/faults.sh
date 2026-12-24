@@ -43,6 +43,9 @@ fault "a calculation is skipped without a word" rules.go "if s.hasPercentile(e, 
 fault "only the first bucket list is judged" rules.go "range layouts {" "range layouts[:1] {"
 fault "an unchecked alert counts as a pass" main.go "case unchecked > 0:" "case false:"
 fault "a file without rules counts as a pass" rules.go "if count == 0" "if false"
+fault "one bucket list is enough for never" rules.go "if !agree {" "if false {"
+fault "a dropped le label is not noticed" rules.go "== e.Without {" "== e.Without && false {"
+fault "ignored labels are not named" main.go "if len(ignored) > 0 {" "if false {"
 
 echo "$((count - missed)) of $count faults caught"
 [ "$missed" = 0 ]

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -66,7 +67,9 @@ func run(metrics string, files []string, color bool, out io.Writer) (int, error)
 	}
 	alerts := rules.percentileAlerts(scrape)
 	var ok, bad, unchecked int
+	var ignored []string
 	for _, a := range alerts {
+		ignored = append(ignored, a.ignored...)
 		if a.verdict == decided {
 			ok++
 			continue
@@ -100,6 +103,11 @@ func run(metrics string, files []string, color bool, out io.Writer) (int, error)
 		return 0, nil
 	}
 	fmt.Fprintf(out, "Percentile alerts: %d decided, %d not decided, %d not checked.\n", ok, bad, unchecked)
+	if len(ignored) > 0 {
+		slices.Sort(ignored)
+		fmt.Fprintf(out, "Labels in the rules were ignored, because the metrics file does not have them: %s.\n",
+			strings.Join(slices.Compact(ignored), ", "))
+	}
 	switch {
 	case bad > 0:
 		return 1, nil

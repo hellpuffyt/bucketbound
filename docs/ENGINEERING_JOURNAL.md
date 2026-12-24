@@ -46,6 +46,11 @@ The riskiest assumption, so it was tested before the program was written.
   the threshold. Buckets cannot show this case. It is in [limits.md](limits.md).
 - The first run of `tools/faults.sh` missed two faults: a comparison with the number on the left, and a
   second bucket list. Both now have tests.
+- A second look found that NEVER FIRES was claimed when only one of several bucket lists was too short.
+  A test with the Prometheus engine shows that the sum of 10 and 20 as highest bounds can fire above 15.
+- A Gitaly alert was judged with the gRPC buckets of etcd without a word, because the `job` label was not
+  in the file. Ignored labels are now named.
+- An aggregation without `le` was called decided, although Prometheus then returns nothing.
 
 ## 5. Test results
 
@@ -53,10 +58,12 @@ macOS 27 on Apple silicon, Go 1.27.3:
 
 ```text
 $ go test -cover ./...
-ok  	github.com/hellpuffyt/bucketbound	0.669s	coverage: 94.2% of statements
+ok  	github.com/hellpuffyt/bucketbound	0.915s	coverage: 93.9% of statements
 $ ./tools/faults.sh
-21 of 21 faults caught
+24 of 24 faults caught
 ```
 
 The 6,000 random cases were 2,427 decided, 1,729 guesses, 929 that always fire and 915 that never fire.
 The random numbers have fixed seeds, so every run is the same.
+
+The same tests, compiled for Linux arm64, pass in an Alpine container. `tools/faults.sh` ran on macOS only.

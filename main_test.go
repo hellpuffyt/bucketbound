@@ -165,12 +165,45 @@ func TestRules(t *testing.T) {
 		`avg(histogram_quantile(0.99, ` + a + `)) > 0.3`:                             {2, "does not follow"},
 		`histogram_quantile(0.99, ` + a + `) * -1 > 0.3`:                             {2, "does not follow"},
 		`avg(x:p99) > 0.3`: {2, "does not follow"},
-		`loop > 1`:         {0, "none compares"},
-		`up == 0`:          {0, "none compares"},
+		`histogram_quantile(0.99, sum by (route) (rate(x_bucket{route="a"}[5m]))) > 0.5`:      {1, "NEVER FIRES  An aggregation drops the le label"},
+		`histogram_quantile(0.99, sum without (le) (rate(x_bucket{route="a"}[5m]))) > 0.5`:    {1, "NEVER FIRES  An aggregation drops"},
+		`histogram_quantile(0.99, sum without (route) (rate(x_bucket{route="a"}[5m]))) > 0.5`: {0, "1 decided"},
+		`histogram_quantile(0.99, rate(x_bucket{route="a", job="other"}[5m])) > 0.5`:          {0, "the metrics file does not have them: job."},
+		`loop > 1`: {0, "none compares"},
+		`up == 0`:  {0, "none compares"},
 	} {
 		if code, out := runOn(t, metrics, expr); code != want.code || !strings.Contains(out, want.text) {
 			t.Errorf("%s\nexit %d, want %d with %q:\n%s", expr, code, want.code, want.text, out)
 		}
+	}
+}
+
+// One series stops at 10 and one at 20, so p99 > 15 can still fire for the second one.
+func TestNeverNeedsEveryBucketList(t *testing.T) {
+	const two = `y_bucket{i="a",le="10"} 0
+y_bucket{i="a",le="+Inf"} 9
+y_bucket{i="b",le="20"} 0
+y_bucket{i="b",le="+Inf"} 9
+`
+	for expr, want := range map[string]string{
+		`histogram_quantile(0.99, y_bucket) > 15`: "GUESS  The highest bucket is 10",
+		`histogram_quantile(0.99, y_bucket) < 15`: "GUESS  The highest bucket is 10",
+		`histogram_quantile(0.99, y_bucket) > 25`: "NEVER FIRES",
+	} {
+		if code, out := runOn(t, two, expr); code != 1 || !strings.Contains(out, want) {
+			t.Errorf("%s: exit %d, want %q\n%s", expr, code, want, out)
+		}
+	}
+	late := []float64{30, 30, 30}
+	series := slices.Concat(histogram(layout{10, inf}, late, "a"), histogram(layout{20, inf}, late, "b"))
+	if !fires(t, `histogram_quantile(0.99, sum by (le) (x_bucket)) > 15`, series) {
+		t.Error("Prometheus does not fire on the sum")
+	}
+	if fires(t, `histogram_quantile(0.99, sum by (le) (x_bucket)) > 25`, series) {
+		t.Error("Prometheus fires above both highest bounds")
+	}
+	if fires(t, `histogram_quantile(0.99, sum by (instance) (x_bucket)) > 0`, series) {
+		t.Error("Prometheus finds a percentile without le")
 	}
 }
 
