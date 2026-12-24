@@ -25,7 +25,7 @@ service can be judged with the buckets of another, if both use the same metric n
 
 **Different bucket lists.** If the series that a rule matches have different lists, every list is
 judged and the worst is shown. If only some of them can never fire, the result is GUESS. A threshold
-that is a bound in all of them is still decided after `sum by (le)`. While you roll out new buckets, old
+that is the same bound in all of them is still decided after `sum by (le)`. While you roll out new buckets, old
 and new lists exist side by side, and an alert can be a guess until all instances have the new one.
 
 **Joined pages.** A file with the same series twice is refused, because it is probably two pages in one.
@@ -38,7 +38,7 @@ A recorded percentile without a colon in its name cannot be told from any other 
 mentioned.
 
 **Other YAML documents.** PrometheusRule manifests are read, also inside a `kind: List` from kubectl.
-Rules in the text of a ConfigMap are not. The output says how many documents had no rules.
+Rules in the text of a ConfigMap, or in a List inside a List, are not. The output says how many documents had no rules.
 
 **NOT CHECKED on purpose.** Thresholds that are not fixed numbers, `==` and `!=`, averages of
 percentiles and other calculations with them, metric names given as a pattern, `histogram_quantiles`,
@@ -49,6 +49,7 @@ of buckets, for example, is wrong when the series have different bucket lists.
 rules inside Helm templates. Render those first with `helm template`.
 
 **Rounding.** A threshold within one part in a billion of a bound counts as equal, except at the highest,
-because bucket helpers produce bounds such as 0.15000000000000002.
+because bucket helpers produce bounds such as 0.15000000000000002. With a factor in the rule, such as
+`* 100 >= 230` at a highest bucket of 2.3, rounding in Prometheus can still make a decided alert stay silent.
 
 **Prometheus version.** The tests use the engine of Prometheus 3.17 (module v0.317.0).

@@ -74,15 +74,20 @@ first, in `review_test.go`.
 - Bucket lists were built again for every alert. With 600,000 series and 100 alerts a run now takes about
   3 seconds.
 
+A second review of commit 394ec1b found that `--allow-guess` forgave an alert that can never fire for one
+of two services, or whose second bucket list was not checked; that the bounds 0.15 and
+0.15000000000000002 of two services counted as one; and two more comparisons skipped without a word. All
+have tests that failed first.
+
 ## 6. Test results
 
 macOS 27 on Apple silicon, Go 1.27.3:
 
 ```text
 $ go test -cover ./...
-ok  	github.com/hellpuffyt/bucketbound	1.285s	coverage: 94.9% of statements
+ok  	github.com/hellpuffyt/bucketbound	1.431s	coverage: 95.0% of statements
 $ ./tools/faults.sh
-44 of 44 faults caught
+49 of 49 faults caught
 ```
 
 The 6,000 random cases were 2,417 decided, 1,729 guesses, 929 that always fire and 925 that never fire.

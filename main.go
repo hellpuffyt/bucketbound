@@ -93,6 +93,7 @@ func run(args []string, color bool, out io.Writer) (int, error) {
 	}
 	alerts := rules.percentileAlerts(metrics)
 	var ok, guesses, dead, unchecked int
+	var partlyDead, partlyUnchecked bool
 	var ignored []string
 	for _, a := range alerts {
 		ignored = append(ignored, a.ignored...)
@@ -109,6 +110,8 @@ func run(args []string, color bool, out io.Writer) (int, error) {
 		case guess:
 			style = "33;1"
 			guesses++
+			partlyDead = partlyDead || a.partlyDead
+			partlyUnchecked = partlyUnchecked || a.partlyUnchecked
 		case unknown:
 			style = "2"
 			unchecked++
@@ -138,9 +141,9 @@ func run(args []string, color bool, out io.Writer) (int, error) {
 			clean(strings.Join(slices.Compact(ignored), ", ")))
 	}
 	switch {
-	case dead > 0, guesses > 0 && !allowGuess:
+	case dead > 0, partlyDead, guesses > 0 && !allowGuess:
 		return 1, nil
-	case unchecked > 0:
+	case unchecked > 0, partlyUnchecked:
 		return 2, nil
 	}
 	return 0, nil

@@ -201,3 +201,57 @@ func TestReviewFindingsAgainstPrometheus(t *testing.T) {
 		}
 	}
 }
+
+// The findings of the second review.
+func TestAllowGuessWithSeveralLists(t *testing.T) {
+	const higher = "rpc_bucket{le=\"1\"} 9\nrpc_bucket{le=\"10\"} 9\nrpc_bucket{le=\"+Inf\"} 9\n"
+	const cut = "rpc_bucket{le=\"0.2\"} 9\nrpc_bucket{le=\"1\"} 9\n"
+	for name, c := range map[string]struct {
+		other, threshold string
+		code             int
+		text             string
+	}{
+		"dead for one service":         {higher, "5", 1, "GUESS  The highest bucket is 1,"},
+		"one list not checked":         {cut, "0.3", 2, "no +Inf bucket"},
+		"dead, and one is not checked": {cut, "5", 1, "no +Inf bucket"},
+		"only guesses":                 {pageB, "0.3", 0, "GUESS"},
+	} {
+		files := map[string]string{"a.txt": pageA, "b.txt": c.other,
+			"r.yml": alertOn + "histogram_quantile(0.9, sum by (le, job) (rate(rpc_bucket[5m]))) > " + c.threshold + "\n"}
+		if code, out := runFiles(t, files, "--allow-guess"); code != c.code || !strings.Contains(out, c.text) {
+			t.Errorf("%s: exit %d, want %d with %q\n%s", name, code, c.code, c.text, out)
+		}
+	}
+}
+
+func TestSameBoundWrittenDifferently(t *testing.T) {
+	page := func(bound string) string {
+		return "rpc_bucket{le=\"0.1\"} 0\nrpc_bucket{le=\"" + bound + "\"} 9\nrpc_bucket{le=\"1\"} 9\nrpc_bucket{le=\"+Inf\"} 9\n"
+	}
+	rules := alertOn + "histogram_quantile(0.9, sum by (le) (rate(rpc_bucket[5m]))) > 0.15\n"
+	for other, want := range map[string]int{"0.15": 1, "0.15000000000000002": 0} {
+		files := map[string]string{"a.txt": page("0.15000000000000002"), "b.txt": strings.Replace(page(other), "0.1\"", "0.05\"", 1), "r.yml": rules}
+		if code, out := runFiles(t, files); code != want {
+			t.Errorf("%s: exit %d, want %d\n%s", other, code, want, out)
+		}
+	}
+	early := slices.Repeat([]float64{0.12}, 10)
+	series := slices.Concat(observe(layout{0.1, 0.15, 1, inf}, early, "a"), observe(layout{0.1, 0.15000000000000002, 1, inf}, early, "b"))
+	if !fires(t, "histogram_quantile(0.9, sum by (le) (x_bucket)) > 0.15", series) {
+		t.Error("Prometheus adds the two buckets up")
+	}
+}
+
+func TestSkippedComparisons(t *testing.T) {
+	const q = `histogram_quantile(0.5, rate(x_bucket{route="a"}[5m]))`
+	for expr, want := range map[string]int{
+		`'{__name__=~"job:.*:p99"} > 1'`:         2,
+		`(job:unknown and ` + q + `) > 0.5`:      2,
+		`(job:unknown * 2 and ` + q + `) > 0.5`:  2,
+		`(` + q + ` and on() job:unknown) > 0.5`: 0, // the value is the percentile
+	} {
+		if code, out := runOn(t, metrics, expr); code != want || (want == 2) != strings.Contains(out, "NOT CHECKED") {
+			t.Errorf("%s: exit %d, want %d\n%s", expr, code, want, out)
+		}
+	}
+}

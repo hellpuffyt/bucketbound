@@ -197,6 +197,10 @@ func (s *ruleSet) missing(e parser.Expr, metrics scrape, seen []string) (why str
 			return nil
 		}
 		name := metricName(v)
+		if name == "" {
+			why = "The metric name is not fixed, so bucketbound cannot know what is read."
+			return nil
+		}
 		sameName := func(r rule) bool { return r.record && r.name == name }
 		records := s.recorded(v)
 		_, inFile := metrics[name]
@@ -227,22 +231,25 @@ type percentile struct {
 
 // percentiles finds the histogram_quantile calls that e takes its values from. The error says why
 // e cannot be followed. No calls and no error means that e has nothing to do with percentiles.
-func (s *ruleSet) percentiles(e parser.Expr, scale float64, seen []string) ([]percentile, error) {
+func (s *ruleSet) percentiles(e parser.Expr, scale float64, metrics scrape, seen []string) ([]percentile, error) {
 	switch e := e.(type) {
 	case *parser.ParenExpr:
-		return s.percentiles(e.Expr, scale, seen)
+		return s.percentiles(e.Expr, scale, metrics, seen)
 	case *parser.SubqueryExpr:
-		return s.percentiles(e.Expr, scale, seen)
+		return s.percentiles(e.Expr, scale, metrics, seen)
 	case *parser.MatrixSelector:
-		return s.percentiles(e.VectorSelector, scale, seen)
+		return s.percentiles(e.VectorSelector, scale, metrics, seen)
 	case *parser.VectorSelector:
 		name := metricName(e)
 		if slices.Contains(seen, name) {
 			return nil, nil
 		}
+		if why := s.missing(e, metrics, nil); why != "" {
+			return nil, errors.New(why)
+		}
 		var all []percentile
 		for _, r := range s.recorded(e) {
-			found, err := s.percentiles(r.expr, scale, append(slices.Clone(seen), name))
+			found, err := s.percentiles(r.expr, scale, metrics, append(slices.Clone(seen), name))
 			if err != nil {
 				return nil, err
 			}
@@ -252,31 +259,34 @@ func (s *ruleSet) percentiles(e parser.Expr, scale float64, seen []string) ([]pe
 	case *parser.AggregateExpr:
 		// These return one of the values they are given, so each value can be judged by itself.
 		if slices.Contains([]parser.ItemType{parser.MAX, parser.MIN, parser.TOPK, parser.BOTTOMK}, e.Op) {
-			return s.percentiles(e.Expr, scale, seen)
+			return s.percentiles(e.Expr, scale, metrics, seen)
 		}
 	case *parser.Call:
 		switch e.Func.Name {
 		case "histogram_quantile":
 			return []percentile{{e, scale}}, nil
 		case "max_over_time", "min_over_time", "last_over_time", "label_replace", "label_join", "sort", "sort_desc":
-			return s.percentiles(e.Args[0], scale, seen)
+			return s.percentiles(e.Args[0], scale, metrics, seen)
 		}
 	case *parser.BinaryExpr:
 		left, leftFixed := constant(e.LHS)
 		right, rightFixed := constant(e.RHS)
 		switch {
 		case e.Op == parser.MUL && rightFixed && right > 0:
-			return s.percentiles(e.LHS, scale*right, seen)
+			return s.percentiles(e.LHS, scale*right, metrics, seen)
 		case e.Op == parser.MUL && leftFixed && left > 0:
-			return s.percentiles(e.RHS, scale*left, seen)
+			return s.percentiles(e.RHS, scale*left, metrics, seen)
 		case e.Op == parser.DIV && rightFixed && right > 0:
-			return s.percentiles(e.LHS, scale/right, seen)
+			return s.percentiles(e.LHS, scale/right, metrics, seen)
 		case e.Op == parser.LAND || e.Op == parser.LUNLESS:
-			return s.percentiles(e.LHS, scale, seen)
+			return s.percentiles(e.LHS, scale, metrics, seen)
 		}
 	}
 	if s.hasPercentile(e, seen) {
 		return nil, errors.New("The percentile goes through a calculation that bucketbound does not follow.")
+	}
+	if why := s.missing(e, metrics, nil); why != "" {
+		return nil, errors.New(why)
 	}
 	return nil, nil
 }
@@ -341,6 +351,8 @@ type use struct {
 type alert struct {
 	where, name, title, reason string
 	verdict                    verdict
+	partlyDead                 bool // a guess, but never or always true for at least one bucket list
+	partlyUnchecked            bool // a guess, but at least one bucket list was not checked
 	part                       bool // it is only a part of the alert, so the alert can still fire
 	uses                       []use
 	ignored                    []string // labels in the rule that were not used
@@ -404,7 +416,7 @@ func (s *ruleSet) compare(b *parser.BinaryExpr, metrics scrape) []alert {
 	if !slices.Contains([]parser.ItemType{parser.GTR, parser.GTE, parser.LSS, parser.LTE}, op) {
 		return []alert{unchecked("Only >, >=, < and <= are checked.")}
 	}
-	found, err := s.percentiles(side, 1, nil)
+	found, err := s.percentiles(side, 1, metrics, nil)
 	if err != nil {
 		return []alert{unchecked(err.Error())}
 	}
@@ -463,10 +475,14 @@ func judgeSeries(from source, c check, metrics scrape) alert {
 	}
 	a := alert{ignored: ignored}
 	agree := true
+	var notChecked string
 	for i, l := range layouts {
 		a.uses = append(a.uses, use{metricName(from.selector), l, c})
 		verdict, reason := judge(l, c)
 		agree = agree && (i == 0 || verdict == a.verdict)
+		if verdict == unknown {
+			notChecked = reason
+		}
 		if verdict > a.verdict {
 			a.verdict, a.reason = verdict, reason
 		}
@@ -474,10 +490,33 @@ func judgeSeries(from source, c check, metrics scrape) alert {
 	if !agree {
 		if a.verdict > guess {
 			a.verdict = guess // another list can still fire, or stay silent
+			a.partlyDead = true
 		}
 		a.reason += fmt.Sprintf("\nThe matching series have %d different bucket lists. This is the worst.", len(layouts))
+		if a.verdict == guess && notChecked != "" {
+			a.partlyUnchecked = true
+			a.reason += "\nAnother list was not checked. " + notChecked
+		}
+	}
+	if a.verdict == decided && !sameBound(layouts, c.threshold) {
+		a.verdict = guess
+		a.reason = "Not all series write the bound " + num(c.threshold) + " with the same digits, such as 0.15 and\n" +
+			"0.15000000000000002. Prometheus takes these for different buckets."
 	}
 	return a
+}
+
+// sameBound says whether the bound next to t is the same number in every list.
+func sameBound(layouts []layout, t float64) bool {
+	var bounds []float64
+	for _, l := range layouts {
+		for _, bound := range l {
+			if same(bound, t) {
+				bounds = append(bounds, bound)
+			}
+		}
+	}
+	return len(slices.Compact(bounds)) <= 1
 }
 
 // leMatchers collects the le="..." selectors of every rule, by metric: those bounds must stay.

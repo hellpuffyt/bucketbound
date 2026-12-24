@@ -63,9 +63,17 @@ fault "bool counts as a condition" rules.go "b.ReturnBool ||" ""
 fault "a Kubernetes List is skipped" rules.go "range d.Items" "range d.Items[:0]"
 fault "skipped documents are not named" main.go "if rules.skipped > 0 {" "if false {"
 fault "ignored labels are not named" main.go "if len(ignored) > 0 {" "if false {"
-fault "an unchecked alert counts as a pass" main.go "case unchecked > 0:" "case false:"
+fault "an unchecked alert counts as a pass" main.go "case unchecked > 0, " "case false, "
 fault "a dead alert passes with --allow-guess" main.go "case dead > 0, " "case dead > 0 && !allowGuess, "
 fault "a guess fails with --allow-guess" main.go "guesses > 0 && !allowGuess" "guesses > 0 && (true || allowGuess)"
+fault "a partly dead alert passes with --allow-guess" main.go "dead > 0, partlyDead, " "dead > 0, partlyDead && false, "
+fault "a partly unchecked alert passes with --allow-guess" main.go "unchecked > 0, partlyUnchecked:" "unchecked > 0, partlyUnchecked && false:"
+fault "a bound with other digits counts as the same" rules.go "len(slices.Compact(bounds)) <= 1" "len(bounds) >= 0"
+fault "a pattern as metric name is skipped" rules.go "if name == \"\" {" "if name == \"-\" {"
+fault "an unknown metric before and is skipped" rules.go "if why := s.missing(e, metrics, nil); why != \"\" {
+			return nil, errors.New(why)
+		}
+		var all []percentile" "var all []percentile"
 fault "control characters are printed" main.go "if strconv.IsPrint(r) {" "if true {"
 fault "a file without rules counts as a pass" rules.go "if len(s.rules) == before" "if len(s.rules) < before"
 

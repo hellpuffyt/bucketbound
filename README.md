@@ -71,12 +71,15 @@ curl -sG http://localhost:9090/federate --data-urlencode 'match[]={__name__=~".+
 
 | Exit code | Meaning |
 |---|---|
-| 0 | The buckets decide every percentile alert, or there are none. |
+| 0 | The buckets decide every percentile alert that was found, or none was found. |
 | 1 | At least one alert is a guess, or can never or always fire. |
-| 2 | Something could not be read or checked. This is never reported as a pass. |
+| 2 | Something could not be read or checked. |
+
+Pass every rule file. An alert on a recorded percentile is skipped without a message, and can so exit
+with 0, if its recording rule is not given and its name has no colon.
 
 In CI, start with `--allow-guess`. It prints guesses, but fails only for alerts that can never or always
-fire and for those that could not be checked:
+fire and for those that could not be checked, even if that is so for only one of several bucket lists:
 
 ```sh
 ./bucketbound --allow-guess metrics.txt rules/*.yml
@@ -136,7 +139,7 @@ go test ./...
 ```
 
 The tests compare 6,000 random verdicts with the real query engine of Prometheus. The second command
-puts 44 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
+puts 49 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
 one. It needs Perl.
 
 ## Licence
