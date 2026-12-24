@@ -10,3 +10,9 @@ indent_size = 4
 
 [*.{mjs,cjs,json,yml,yaml,toml,md}]
 indent_size = 2
+
+[*.go]
+indent_style = tab
+
+[*.sh]
+indent_style = tab
