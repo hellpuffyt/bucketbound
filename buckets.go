@@ -52,7 +52,8 @@ type histogram struct {
 	bounds layout
 }
 
-// scrape holds every histogram of the metrics files, by the name of its bucket series.
+// scrape holds every histogram of the metrics files, by the name of its bucket series. Other metrics
+// with a colon in the name are in it without histograms, to tell them from recorded metrics.
 type scrape map[string][]*histogram
 
 // add reads one metrics page. Series of different pages are never put together, because the pages
@@ -78,10 +79,14 @@ func (s scrape) add(text []byte) error {
 		}
 		var series labels.Labels
 		p.Labels(&series)
+		name := series.Get(labels.MetricName)
 		if !series.Has(labels.BucketLabel) {
+			// Samples of a /federate page have a time, and there the metric can be a recorded one.
+			if _, time, _ := p.Series(); time == nil && strings.Contains(name, ":") {
+				s[name] = append(s[name], nil...)
+			}
 			continue
 		}
-		name := series.Get(labels.MetricName)
 		bound, err := strconv.ParseFloat(series.Get(labels.BucketLabel), 64)
 		if err != nil || math.IsNaN(bound) {
 			return fmt.Errorf("%s has a bucket le=%q, which is not a number", name, series.Get(labels.BucketLabel))

@@ -130,6 +130,20 @@ func TestReviewFindings(t *testing.T) {
 	}
 }
 
+// vLLM has colons in the names of its own metrics.
+func TestColonInOrdinaryMetric(t *testing.T) {
+	// Only a /federate page has times, and what it shows can be recorded.
+	page := "vllm:waiting 3\njob:a:p 12 1700000000000\n" + pageA
+	for expr, want := range map[string]int{"vllm:waiting > 5": 0, "vllm:other > 5": 2, "job:a:p > 5": 2} {
+		if code, out := runOn(t, page, expr); code != want {
+			t.Errorf("%s: exit %d, want %d\n%s", expr, code, want, out)
+		}
+	}
+	if _, out := runOn(t, page, `histogram_quantile(0.9, vllm:time_bucket) > 5`); !strings.Contains(out, "vllm:time_bucket is not in the metrics files") {
+		t.Error(out)
+	}
+}
+
 func TestIncompleteMetricsFile(t *testing.T) {
 	cut := "x_bucket{le=\"0.25\"} 1\nx_bucket{le=\"0.5\"} 1\n"
 	if code, out := runOn(t, cut, `histogram_quantile(0.9, x_bucket) > 0.3`); code != 2 || !strings.Contains(out, "no +Inf bucket") {

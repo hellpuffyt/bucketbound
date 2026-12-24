@@ -141,12 +141,12 @@ func (s *ruleSet) buckets(e parser.Expr, metrics scrape, seen []string) ([]sourc
 		if metrics[name] != nil {
 			return []source{{selector: e}}, nil
 		}
-		if why := s.missing(e, nil); why != "" {
-			return nil, errors.New(why)
-		}
 		records := s.recorded(e)
 		if len(records) == 0 && strings.HasSuffix(name, "_bucket") {
 			return nil, errors.New(clean(name) + " is not in the metrics files.")
+		}
+		if why := s.missing(e, metrics, nil); why != "" {
+			return nil, errors.New(why)
 		}
 		if len(records) == 0 || slices.Contains(seen, name) {
 			return nil, errors.New("It does not read a classic histogram, whose series end in _bucket.")
@@ -189,8 +189,8 @@ func (s *ruleSet) buckets(e parser.Expr, metrics scrape, seen []string) ([]sourc
 }
 
 // missing names a recorded metric in e whose recording rule is not in the given files, so that e could
-// be a percentile without anyone knowing. Colons are only used in the names of recorded metrics.
-func (s *ruleSet) missing(e parser.Expr, seen []string) (why string) {
+// be a percentile without anyone knowing. By convention, only recorded metrics have a colon in the name.
+func (s *ruleSet) missing(e parser.Expr, metrics scrape, seen []string) (why string) {
 	parser.Inspect(e, func(n parser.Node, _ []parser.Node) error {
 		v, ok := n.(*parser.VectorSelector)
 		if !ok || why != "" {
@@ -199,8 +199,9 @@ func (s *ruleSet) missing(e parser.Expr, seen []string) (why string) {
 		name := metricName(v)
 		sameName := func(r rule) bool { return r.record && r.name == name }
 		records := s.recorded(v)
+		_, inFile := metrics[name]
 		switch {
-		case slices.Contains(seen, name):
+		case inFile, slices.Contains(seen, name):
 		case strings.Contains(name, ":") && !slices.ContainsFunc(s.rules, sameName):
 			why = clean(name) + " looks like a recorded metric, but no given file records it."
 		case len(records) == 0 && slices.ContainsFunc(s.rules, func(r rule) bool {
@@ -210,7 +211,7 @@ func (s *ruleSet) missing(e parser.Expr, seen []string) (why string) {
 		}
 		for _, r := range records {
 			if why == "" && !slices.Contains(seen, name) {
-				why = s.missing(r.expr, append(slices.Clone(seen), name))
+				why = s.missing(r.expr, metrics, append(slices.Clone(seen), name))
 			}
 		}
 		return nil
@@ -372,7 +373,7 @@ func (s *ruleSet) percentileAlerts(metrics scrape) []alert {
 			var found []alert
 			if s.hasPercentile(b.LHS, nil) || s.hasPercentile(b.RHS, nil) {
 				found = s.compare(b, metrics)
-			} else if why := s.missing(b, nil); why != "" {
+			} else if why := s.missing(b, metrics, nil); why != "" {
 				found = []alert{{verdict: unknown, reason: why}}
 			}
 			for i := range found {

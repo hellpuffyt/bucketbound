@@ -49,6 +49,8 @@ fault "labels of recording rules are ignored" rules.go "return set && !m.Matches
 fault "a calculation is skipped without a word" rules.go "if s.hasPercentile(e, seen) {" "if false {"
 fault "histogram_quantiles is skipped" rules.go "|| n.Func.Name == \"histogram_quantiles\"" ""
 fault "a missing recording rule is skipped" rules.go "strings.Contains(name, \":\") &&" "false &&"
+fault "an ordinary metric with a colon is reported" rules.go "case inFile, " "case inFile && false, "
+fault "a recorded metric in a federate page is skipped" buckets.go "time == nil &&" "(time == nil || true) &&"
 fault "a recording rule with other labels is skipped" rules.go "case len(records) == 0 && slices" "case false && slices"
 fault "only the first bucket list is judged" rules.go "range layouts {" "range layouts[:1] {"
 fault "one bucket list is enough for never" rules.go "a.verdict = guess //" "_ = guess //"

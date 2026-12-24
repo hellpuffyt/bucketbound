@@ -68,6 +68,9 @@ first, in `review_test.go`.
   `histogram_quantiles`, and in a Kubernetes List.
 - NEVER FIRES was said about alerts with other parts that can still fire. It is now NEVER TRUE.
 - Every guess failed CI, so teams would have switched the check off. `--allow-guess` was added.
+- All 37 public expressions were run again with a made-up bucket list for each metric, and all were
+  followed. This showed that vLLM has colons in the names of ordinary metrics, which are not reported
+  if a metrics page has them.
 - Bucket lists were built again for every alert. With 600,000 series and 100 alerts a run now takes about
   3 seconds.
 
@@ -77,9 +80,9 @@ macOS 27 on Apple silicon, Go 1.27.3:
 
 ```text
 $ go test -cover ./...
-ok  	github.com/hellpuffyt/bucketbound	2.017s	coverage: 94.9% of statements
+ok  	github.com/hellpuffyt/bucketbound	1.285s	coverage: 94.9% of statements
 $ ./tools/faults.sh
-42 of 42 faults caught
+44 of 44 faults caught
 ```
 
 The 6,000 random cases were 2,417 decided, 1,729 guesses, 929 that always fire and 925 that never fire.

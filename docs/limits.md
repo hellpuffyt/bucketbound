@@ -31,10 +31,11 @@ and new lists exist side by side, and an alert can be a guess until all instance
 **Joined pages.** A file with the same series twice is refused, because it is probably two pages in one.
 If the pages of two services were joined and have no series in common, the file is fine.
 
-**Recording rules.** Pass every rule file that your alerts need. A comparison with a metric that has a
-colon in its name, but no recording rule in the given files, is NOT CHECKED, because it could be a
-percentile. A recorded percentile without a colon in its name cannot be told from any other metric, and
-is not mentioned.
+**Recording rules.** Pass every rule file that your alerts need. By convention, only recorded metrics
+have a colon in the name. So a comparison with such a metric is NOT CHECKED if no given rule records it,
+because it could be a percentile. It is not reported if a `/metrics` page has the metric, as with vLLM.
+A recorded percentile without a colon in its name cannot be told from any other metric, and is not
+mentioned.
 
 **Other YAML documents.** PrometheusRule manifests are read, also inside a `kind: List` from kubectl.
 Rules in the text of a ConfigMap are not. The output says how many documents had no rules.

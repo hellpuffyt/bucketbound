@@ -136,7 +136,7 @@ go test ./...
 ```
 
 The tests compare 6,000 random verdicts with the real query engine of Prometheus. The second command
-puts 42 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
+puts 44 deliberate faults into a copy of the code, one at a time, and checks that the tests catch each
 one. It needs Perl.
 
 ## Licence
